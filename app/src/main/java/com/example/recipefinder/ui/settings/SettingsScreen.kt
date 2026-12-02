@@ -42,7 +42,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableIntStateOf
@@ -147,7 +153,8 @@ private fun AccountCard(
 private fun MyAccount(
     displayName: String?,
     onEditDisplayName: (String) -> Unit,
-    edit: MutableState<Boolean>
+    edit: MutableState<Boolean>,
+    readOnly: Boolean = false
 )
 {
     val focusRequester = remember { FocusRequester() }
@@ -177,12 +184,14 @@ private fun MyAccount(
                 Text(
                     displayName ?: "Not set",
                     style = Typography.headlineMedium,
-                    modifier = Modifier.fillMaxWidth(.8f),
-                    textAlign = TextAlign.Right,
+                    modifier = if (readOnly) Modifier.padding(end = 12.dp) else Modifier.fillMaxWidth(.8f),
+                    textAlign = if (readOnly) TextAlign.Left else TextAlign.Right,
                     softWrap = true,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     color = Secondary
                 )
-                FilledIconButton(
+                if (!readOnly) FilledIconButton(
                     onClick = {
                         edit.value = true
                     },
@@ -358,21 +367,107 @@ fun SettingsScreen(
     signOut: () -> Unit,
     recipes: List<Recipe>,
     onRecipeClick: (Recipe) -> Unit?,
-    savedRecipes: List<Recipe>
+    savedRecipes: List<Recipe>,
+    /** Read-only profile of another user: no edit/sign-out/saved section. */
+    readOnly: Boolean = false,
+    uid: String? = null,
+    /** null hides the Public/Private checkbox (e.g. anonymous accounts). */
+    isPublic: Boolean? = null,
+    onPublicChange: (Boolean) -> Unit = {},
+    /** Extra content under the account header, e.g. the Follow button. */
+    headerExtra: @Composable () -> Unit = {}
 ) {
     val edittingName = remember{mutableStateOf(false)}
     val selector = remember{mutableIntStateOf(1)}
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        MyAccount(displayName, onEditDisplayName, edittingName)
+        MyAccount(displayName, onEditDisplayName, edittingName, readOnly)
+        if (!readOnly && (!uid.isNullOrEmpty() || isPublic != null)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .padding(bottom = 6.dp)
+            ) {
+                if (!readOnly && isPublic != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .width(90.dp)
+                            .shadow(elevation = 2.dp, shape = RoundedCornerShape(12.dp))
+                            .background(
+                                if (isPublic) Secondary else Color.White,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable { onPublicChange(!isPublic) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPublic) Icons.Filled.AccountCircle else Icons.Filled.Close,
+                            contentDescription = if (isPublic) "Public profile" else "Private profile",
+                            tint = if (isPublic) Color.White else Color.Gray,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isPublic) "Public" else "Private",
+                            style = Typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isPublic) Color.White else Color.Gray
+                        )
+                    }
+                }
+                if (!uid.isNullOrEmpty() && isPublic == true) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .shadow(elevation = 2.dp, shape = RoundedCornerShape(12.dp))
+                            .background(Color.White, shape = RoundedCornerShape(12.dp))
+                            .clickable {
+                                clipboard.setText(AnnotatedString(uid))
+                                Toast.makeText(context, "User ID copied", Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = "Copy user ID",
+                            tint = Secondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "User ID",
+                                style = Typography.labelSmall,
+                                color = Color.Gray
+                            )
+                            Text(
+                                text = uid,
+                                style = Typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        headerExtra()
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(.18f)
+                .height(120.dp)
                 .padding(horizontal = 8.dp)
         )
         {
@@ -387,7 +482,7 @@ fun SettingsScreen(
                 onClick = { selector.intValue = 1 }
 
             )
-            AccountCard(
+            if (!readOnly) AccountCard(
                 id = 2,
                 selector = selector.intValue,
                 text = "Recipes Saved",
@@ -412,14 +507,14 @@ fun SettingsScreen(
         Spacer(modifier = Modifier.size(10.dp))
 
         when (selector.intValue) {
-            1 -> Text(text = "Recipes You Created", style = Typography.titleLarge, color = Primary)
+            1 -> Text(text = if (readOnly) "Recipes Created" else "Recipes You Created", style = Typography.titleLarge, color = Primary)
             2 -> Text(text = "Recipes You Saved", style = Typography.titleLarge, color = Primary)
             3 -> Text(text = "Coming soon..", style = Typography.titleLarge, color = Primary)
         }
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(.8f)
+                .weight(1f)
                 .padding(8.dp)
                 .background(androidx.compose.ui.graphics.Color.Transparent)
         ) {
@@ -450,7 +545,7 @@ fun SettingsScreen(
             }
         }
 
-        OutlinedButton(
+        if (!readOnly) OutlinedButton(
             onClick = signOut,
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Red),
             border = androidx.compose.foundation.BorderStroke(1.dp, Color.Red),

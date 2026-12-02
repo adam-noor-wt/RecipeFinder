@@ -76,6 +76,7 @@ import com.example.recipefinder.data.Step
 import com.example.recipefinder.data.Tag
 import com.example.recipefinder.data.fractionString
 import com.example.recipefinder.database.updateSavedRecipesInDatabase
+import com.example.recipefinder.ui.components.RatingBadge
 import com.example.recipefinder.ui.theme.Primary
 import com.example.recipefinder.ui.theme.RecipeFinderTheme
 import com.example.recipefinder.ui.theme.Secondary
@@ -470,6 +471,8 @@ fun RecipeCard(
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    RatingBadge(avgRating = recipe.avgRating, ratingCount = recipe.ratingCount)
                 }
             }
         }

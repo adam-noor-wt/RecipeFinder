@@ -15,7 +15,10 @@ data class Recipe(
     val ingredients: List<Ingredient> = emptyList(),
     val style: String = "",
     val tags: List<Tag> = emptyList(),
-    val owner: String = "Anonymous"
+    val owner: String = "Anonymous",
+    val importedFromUrl: String = "",
+    val avgRating: Double = 0.0,
+    val ratingCount: Int = 0,
 )
 
 // Represents an ingredient in a recipe.
@@ -119,20 +122,42 @@ enum class TagCategory {
 
 // Represents a unit of measurement for ingredients.
 enum class Unit {
-    GRAM, LITER, MILLILITER, CUP, TABLESPOON, TEASPOON, PIECE, WHOLE, DASH
+    GRAM, KILOGRAM, MILLIGRAM,
+    LITER, MILLILITER, FLUID_OUNCE,
+    CUP, TABLESPOON, TEASPOON,
+    OUNCE, POUND,
+    INCH, FOOT,
+    PIECE, WHOLE, DASH, PINCH,
+    STICK, CLOVE, SPRIG, SLICE, BUNCH, HEAD, CAN, PACKAGE
 }
 
 fun abbreviateUnit(unit: Unit): String {
     return when (unit) {
         Unit.GRAM -> "g"
+        Unit.KILOGRAM -> "kg"
+        Unit.MILLIGRAM -> "mg"
         Unit.LITER -> "L"
         Unit.MILLILITER -> "ml"
+        Unit.FLUID_OUNCE -> "fl oz"
         Unit.CUP -> " cup"
-        Unit.TABLESPOON -> "tbsp"
-        Unit.TEASPOON -> "tsp"
-        Unit.PIECE -> "pcs"
+        Unit.TABLESPOON -> " tbsp"
+        Unit.TEASPOON -> " tsp"
+        Unit.OUNCE -> "oz"
+        Unit.POUND -> "lb"
+        Unit.INCH -> "\""
+        Unit.FOOT -> "'"
+        Unit.PIECE -> ""
         Unit.WHOLE -> " whole"
         Unit.DASH -> " dash"
+        Unit.PINCH -> " pinch"
+        Unit.STICK -> " stick"
+        Unit.CLOVE -> " clove"
+        Unit.SPRIG -> " sprig"
+        Unit.SLICE -> " slice"
+        Unit.BUNCH -> " bunch"
+        Unit.HEAD -> " head"
+        Unit.CAN -> " can"
+        Unit.PACKAGE -> " pkg"
     }
 }
 
@@ -185,3 +210,12 @@ fun findRecipesIMade(
     }
 
 }
+
+/** Public document PUBLIC_PROFILES/{uid}. Name is only meant to be shown when [isPublic]. */
+data class PublicProfile(
+    val uid: String,
+    val displayName: String = "",
+    val isPublic: Boolean = false,
+    /** Short human-facing ID assigned when the user first goes public. Null until then. */
+    val publicId: String? = null
+)
