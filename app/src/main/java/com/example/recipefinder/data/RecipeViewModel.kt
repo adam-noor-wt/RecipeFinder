@@ -1,5 +1,6 @@
 package com.example.recipefinder.data
 import androidx.lifecycle.ViewModel
+import com.example.recipefinder.database.FeedPost
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -39,6 +40,14 @@ class RecipeViewModel : ViewModel() {
     val socialLoaded: StateFlow<Boolean> = _socialLoaded
     fun setSocialLoaded(value: Boolean) { _socialLoaded.value = value }
     fun clearSocial() {
-        _follows.value = emptyList(); _viewed.value = emptySet(); _profiles.value = emptyMap(); _socialLoaded.value = false
+        _follows.value = emptyList(); _viewed.value = emptySet(); _profiles.value = emptyMap()
+        _socialLoaded.value = false; _feed.value = emptyList(); _dismissedPosts.value = emptySet()
     }
+    private val _feed = MutableStateFlow<List<FeedPost>>(emptyList())
+    val feed: StateFlow<List<FeedPost>> = _feed
+    fun setFeed(posts: List<FeedPost>) { _feed.value = posts }
+    private val _dismissedPosts = MutableStateFlow<Set<String>>(emptySet())
+    val dismissedPosts: StateFlow<Set<String>> = _dismissedPosts
+    fun dismissPost(postId: String) { _dismissedPosts.value = _dismissedPosts.value + postId }
+    fun setDismissedPosts(ids: Set<String>) { _dismissedPosts.value = ids }
 }

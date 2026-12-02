@@ -6,38 +6,17 @@ data class ParsedRecipe(
     val preparationTime: Int = 0,
     val ingredients: List<Ingredient> = emptyList(),
     val steps: List<Step> = emptyList(),
+    val sourceUrl: String = "",
+    val scrapedImageUrls: List<String> = emptyList(),
 )
 
 private val NUMBERED_LINE = Regex("""^(?:step\s*)?(\d+)[.)]\s*(.*)$""", RegexOption.IGNORE_CASE)
 private val TIME_PATTERN = Regex("""(\d+)\s*(hours?|hrs?|minutes?|mins?)""", RegexOption.IGNORE_CASE)
 private val BULLET_PREFIX = Regex("""^[•*\-]\s*""")
-private val INGREDIENT_LINE = Regex("""^(\d+(?:[./]\d+)?)\s*([a-zA-Z]+)?\s*(.+)$""")
 
-private val UNIT_SYNONYMS: Map<String, Unit> = buildMap {
-    fun register(unit: Unit, vararg words: String) {
-        words.forEach { put(it.lowercase(), unit) }
-    }
-    register(Unit.GRAM, "g", "gram", "grams", "gr")
-    register(Unit.LITER, "l", "liter", "liters", "litre", "litres")
-    register(Unit.MILLILITER, "ml", "milliliter", "milliliters", "millilitre", "millilitres")
-    register(Unit.CUP, "c", "cup", "cups")
-    register(Unit.TABLESPOON, "tbsp", "tbsps", "tablespoon", "tablespoons")
-    register(Unit.TEASPOON, "tsp", "tsps", "teaspoon", "teaspoons")
-    register(Unit.PIECE, "piece", "pieces", "pc", "pcs")
-    register(Unit.WHOLE, "whole")
-    register(Unit.DASH, "dash", "dashes")
-}
+// Range patterns like "1/4 to 1/2", "1-2", "1 or 2" — capture first value
+private val RANGE_PATTERN = Regex("""^(.+?)\s*(?:to|-|or)\s*(.+)$""", RegexOption.IGNORE_CASE)
 
-private fun parseQuantity(text: String): Double? {
-    if (text.contains("/")) {
-        val (numStr, denStr) = text.split("/", limit = 2)
-        val num = numStr.toDoubleOrNull() ?: return null
-        val den = denStr.toDoubleOrNull() ?: return null
-        if (den == 0.0) return null
-        return num / den
-    }
-    return text.toDoubleOrNull()
-}
 
 fun parseRecipeText(text: String): ParsedRecipe {
     val lines = text.lines().map { it.trim() }.filter { it.isNotBlank() }
@@ -131,19 +110,91 @@ private fun splitStepContent(content: String): Pair<String, String> {
 
 private fun parseIngredientLine(rawLine: String): Ingredient? {
     val line = rawLine.replace(BULLET_PREFIX, "").trim()
-    val match = INGREDIENT_LINE.matchEntire(line) ?: return null
+    if (line.isEmpty()) return null
 
-    val quantity = parseQuantity(match.groupValues[1]) ?: return null
-    val unitWord = match.groupValues[2].trim().lowercase()
-    val unit = UNIT_SYNONYMS[unitWord] ?: UNIT_SYNONYMS[unitWord.removeSuffix("s")] ?: return null
+    // Check for a range like "1/4tsp to 1/2tsp sugar" or "1 to 2 cups flour"
+    // Split off the name portion first by finding where the numeric+unit prefix ends
+    var originalRange: String? = null
 
-    val name = match.groupValues[3].trim()
+    // Tokenize: split on whitespace but keep tokens together
+    val tokens = line.split(Regex("\\s+"))
+    if (tokens.isEmpty()) return null
+
+    // Try to parse quantity from the first one or two tokens (handles mixed numbers like "1 1/2")
+    var qty: Double? = null
+    var unitObj: Unit? = null
+    var nameStartIndex: Int = 1
+
+    // Check if first token has an attached unit ("1/4tsp")
+    val attachedResult = splitAttachedUnit(tokens[0])
+    if (attachedResult != null) {
+        qty = attachedResult.first
+        unitObj = attachedResult.second
+
+        // Check if this is actually a range: "1/4tsp to 1/2tsp"
+        val rest = tokens.drop(1)
+        if (rest.isNotEmpty() && rest[0].lowercase() in listOf("to", "-", "or")) {
+            originalRange = line
+            // Use the first value/unit we parsed; skip over "to X..." tokens
+            // Find where the name starts (after the second quantity+unit)
+            val rangeEnd = if (rest.size >= 2) splitAttachedUnit(rest[1]) else null
+            nameStartIndex = if (rangeEnd != null) 3 else 2
+        } else {
+            nameStartIndex = 1
+        }
+    } else {
+        // Try mixed number: whole part in token[0], fraction in token[1] if it looks like "x/y"
+        val whole = parseBareDouble(tokens[0])
+        if (whole != null && tokens.size >= 2 && tokens[1].contains('/') && !tokens[1].any { it.isLetter() }) {
+            val frac = parseBareDouble(tokens[1])
+            if (frac != null) {
+                qty = whole + frac
+                nameStartIndex = 2
+            }
+        }
+        if (qty == null) {
+            qty = parseBareDouble(tokens[0]) ?: return null
+            nameStartIndex = 1
+        }
+
+        // Check for range before looking for unit: "1/4 to 1/2 tsp sugar"
+        if (nameStartIndex < tokens.size && tokens[nameStartIndex].lowercase() in listOf("to", "-", "or")) {
+            originalRange = line
+            // Skip "to X [unit]" and find unit token after the range
+            val afterTo = tokens.drop(nameStartIndex + 1)
+            val rangeQtyResult = if (afterTo.isNotEmpty()) parseBareDouble(afterTo[0]) else null
+            val unitTokenIndex = if (rangeQtyResult != null) nameStartIndex + 2 else nameStartIndex + 1
+            unitObj = if (unitTokenIndex < tokens.size) {
+                val t = tokens[unitTokenIndex].lowercase()
+                UNIT_LOOKUP[t] ?: UNIT_LOOKUP[t.trimEnd('s')]
+            } else null
+            nameStartIndex = (if (unitObj != null) unitTokenIndex + 1 else unitTokenIndex)
+        }
+
+        // Look for unit in the next token if not already found
+        if (unitObj == null && nameStartIndex < tokens.size) {
+            val candidate = tokens[nameStartIndex].lowercase()
+            val attached = splitAttachedUnit(tokens[nameStartIndex])
+            if (attached != null && parseBareDouble(tokens[nameStartIndex]) == null) {
+                // token like "2tbsp" after a space — unlikely but handle
+                unitObj = attached.second
+                nameStartIndex++
+            } else {
+                unitObj = UNIT_LOOKUP[candidate]
+                if (unitObj != null) nameStartIndex++
+            }
+        }
+    }
+
+    if (unitObj == null) return null
+    val name = tokens.drop(nameStartIndex).joinToString(" ").trim()
     if (name.isEmpty()) return null
 
     return Ingredient(
         id = 0,
         name = name.lowercase().replaceFirstChar(Char::titlecase),
-        quantity = quantity,
-        unit = unit,
+        quantity = qty,
+        unit = unitObj,
+        note = originalRange ?: "",
     )
 }

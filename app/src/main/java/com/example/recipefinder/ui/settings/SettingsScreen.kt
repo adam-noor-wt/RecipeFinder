@@ -42,7 +42,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -50,7 +49,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import android.widget.Toast
-import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableIntStateOf
@@ -186,9 +184,11 @@ private fun MyAccount(
                 Text(
                     displayName ?: "Not set",
                     style = Typography.headlineMedium,
-                    modifier = Modifier.fillMaxWidth(.8f),
-                    textAlign = TextAlign.Right,
+                    modifier = if (readOnly) Modifier.padding(end = 12.dp) else Modifier.fillMaxWidth(.8f),
+                    textAlign = if (readOnly) TextAlign.Left else TextAlign.Right,
                     softWrap = true,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     color = Secondary
                 )
                 if (!readOnly) FilledIconButton(
@@ -386,42 +386,79 @@ fun SettingsScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         MyAccount(displayName, onEditDisplayName, edittingName, readOnly)
-        if (!uid.isNullOrEmpty()) {
+        if (!readOnly && (!uid.isNullOrEmpty() || isPublic != null)) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .padding(bottom = 6.dp)
             ) {
-                Text(
-                    text = "ID: $uid",
-                    style = Typography.labelSmall,
-                    color = Color.Gray,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = {
-                    clipboard.setText(AnnotatedString(uid))
-                    Toast.makeText(context, "User ID copied", Toast.LENGTH_SHORT).show()
-                }) {
-                    Icon(
-                        imageVector = Icons.Filled.ContentCopy,
-                        contentDescription = "Copy user ID",
-                        tint = Primary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                if (!readOnly && isPublic != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .width(90.dp)
+                            .shadow(elevation = 2.dp, shape = RoundedCornerShape(12.dp))
+                            .background(
+                                if (isPublic) Secondary else Color.White,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable { onPublicChange(!isPublic) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPublic) Icons.Filled.AccountCircle else Icons.Filled.Close,
+                            contentDescription = if (isPublic) "Public profile" else "Private profile",
+                            tint = if (isPublic) Color.White else Color.Gray,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isPublic) "Public" else "Private",
+                            style = Typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isPublic) Color.White else Color.Gray
+                        )
+                    }
                 }
-            }
-        }
-        if (!readOnly && isPublic != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-            ) {
-                Checkbox(checked = isPublic, onCheckedChange = onPublicChange)
-                Text(
-                    text = if (isPublic) "Public profile" else "Private profile",
-                    style = Typography.bodyMedium
-                )
+                if (!uid.isNullOrEmpty() && isPublic == true) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .weight(1f)
+                            .shadow(elevation = 2.dp, shape = RoundedCornerShape(12.dp))
+                            .background(Color.White, shape = RoundedCornerShape(12.dp))
+                            .clickable {
+                                clipboard.setText(AnnotatedString(uid))
+                                Toast.makeText(context, "User ID copied", Toast.LENGTH_SHORT).show()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = "Copy user ID",
+                            tint = Secondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = "User ID",
+                                style = Typography.labelSmall,
+                                color = Color.Gray
+                            )
+                            Text(
+                                text = uid,
+                                style = Typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
         }
         headerExtra()
@@ -430,7 +467,7 @@ fun SettingsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(.18f)
+                .height(120.dp)
                 .padding(horizontal = 8.dp)
         )
         {

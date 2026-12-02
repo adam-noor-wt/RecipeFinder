@@ -88,4 +88,4 @@ object EditRecipe : RecipeDestination {
     )
 }
 
-val recipeDestinations = listOf(Home, Saved, Search, Discover, Social, Settings)
+val recipeDestinations = listOf(Saved, Social, Search, Discover, Settings)

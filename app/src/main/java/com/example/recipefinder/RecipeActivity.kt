@@ -52,7 +52,8 @@ import com.example.recipefinder.ui.profile.ProfileScreen
 import com.example.recipefinder.ui.recipes.CreatorInfo
 import com.example.recipefinder.data.PublicProfile
 import com.example.recipefinder.database.*
-import android.widget.Toast
+import com.example.recipefinder.database.writeFeedNewRecipe
+import com.example.recipefinder.database.listenToFeed
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -158,12 +159,14 @@ fun fetchRecipes(database: FirebaseFirestore) {
     )
 }
 
-/** Loads follows, viewed recipes and the public profiles needed by the social features. */
-fun loadSocialState(database: FirebaseFirestore) {
+/** Loads follows, viewed recipes and the public profiles needed by the social features.
+ *  Returns feed listener registrations that must be cancelled when the user signs out. */
+fun loadSocialState(database: FirebaseFirestore, onFeedRegistrations: (List<com.google.firebase.firestore.ListenerRegistration>) -> kotlin.Unit) {
     val user = Firebase.auth.currentUser ?: return
     if (user.isAnonymous) {
         recipeViewModel.clearSocial()
         recipeViewModel.setSocialLoaded(true)
+        onFeedRegistrations(emptyList())
         return
     }
     readSocialState(database, user.uid) { state ->
@@ -173,6 +176,9 @@ fun loadSocialState(database: FirebaseFirestore) {
             recipeViewModel.putProfiles(it)
             recipeViewModel.setSocialLoaded(true)
         }
+        val regs = listenToFeed(database, state.follows) { recipeViewModel.setFeed(it) }
+        onFeedRegistrations(regs)
+        readDismissedPosts(database, user.uid) { recipeViewModel.setDismissedPosts(it) }
     }
 }
 
@@ -200,13 +206,18 @@ fun RecipeFinderApp(database: FirebaseFirestore, auth: FirebaseAuth?) {
     // Real-time recipe updates + profile backfill when auth state changes
     DisposableEffect(auth) {
         var registration: ListenerRegistration? = null
+        var feedRegistrations: List<ListenerRegistration> = emptyList()
         val listener = FirebaseAuth.AuthStateListener { a ->
             registration?.remove()
             registration = null
+            feedRegistrations.forEach { it.remove() }
+            feedRegistrations = emptyList()
             val user = a.currentUser
             if (user != null) {
-                if (!user.isAnonymous) ensurePublicProfile(database, user.uid, user.displayName)
-                loadSocialState(database)
+                if (!user.isAnonymous) ensurePublicProfile(database, user.uid, user.displayName) { profile ->
+                    recipeViewModel.putProfiles(mapOf(user.uid to profile))
+                }
+                loadSocialState(database) { feedRegistrations = it }
                 registration = listenToRecipes(database) { recipeViewModel.setRecipes(it) }
             } else {
                 recipeViewModel.clearSocial()
@@ -215,21 +226,11 @@ fun RecipeFinderApp(database: FirebaseFirestore, auth: FirebaseAuth?) {
         auth?.addAuthStateListener(listener)
         onDispose {
             auth?.removeAuthStateListener(listener)
+            feedRegistrations.forEach { it.remove() }
             registration?.remove()
         }
     }
 
-    // One toast per followed user with newly created, unviewed recipes
-    val toasted = remember { mutableSetOf<Int>() }
-    LaunchedEffect(unviewedByUser, socialLoaded.value) {
-        if (!socialLoaded.value) return@LaunchedEffect
-        unviewedByUser.forEach { (uid, ids) ->
-            if (ids.any { it !in toasted }) {
-                toasted.addAll(ids)
-                Toast.makeText(context, "${profiles.value[uid].visibleName()} created a new recipe", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
     RecipeFinderTheme {
         // Get the NavController for navigation and the current backstack entry
         val navController = rememberNavController()
@@ -349,15 +350,23 @@ fun RecipeFinderApp(database: FirebaseFirestore, auth: FirebaseAuth?) {
                 }
                 composable(route = Social.route) {
                     val me = Firebase.auth.currentUser
+                    val dismissedPosts = recipeViewModel.dismissedPosts.collectAsState()
                     SocialScreen(
                         followed = follows.value.map { uid ->
                             FollowedUser(uid, profiles.value[uid], unviewedByUser[uid]?.size ?: 0)
                         },
+                        feed = recipeViewModel.feed.collectAsState().value
+                            .filter { it.id !in dismissedPosts.value },
                         onSearch = { query, onResult -> searchPublicProfiles(database, query, me?.uid, onResult) },
                         onUserClick = { uid -> navController.navigate("${Profile.route}/$uid") },
                         onUnfollow = { uid ->
                             me?.let { unfollowUser(database, it.uid, uid) }
                             recipeViewModel.setFollows(follows.value - uid)
+                        },
+                        onRecipeClick = { recipeId -> navController.navigate("${SingleRecipe.route}/$recipeId") },
+                        onDismissPost = { postId ->
+                            recipeViewModel.dismissPost(postId)
+                            me?.let { dismissFeedPost(database, it.uid, postId) }
                         }
                     )
                 }
@@ -417,12 +426,13 @@ fun RecipeFinderApp(database: FirebaseFirestore, auth: FirebaseAuth?) {
                         ,
                         onRecipeClick = {recipe -> navController.navigate("${SingleRecipe.route}/${recipe.id}") },
                         savedRecipes = savedRecipes.value,
-                        uid = me?.uid,
+                        uid = if (me == null || me.isAnonymous) null else profiles.value[me.uid]?.publicId,
                         isPublic = if (me == null || me.isAnonymous) null else profiles.value[me.uid]?.isPublic ?: false,
                         onPublicChange = { checked ->
                             me?.let {
-                                writePublicProfile(database, it.uid, displayName = it.displayName ?: "", isPublic = checked)
-                                recipeViewModel.putProfiles(mapOf(it.uid to PublicProfile(it.uid, it.displayName ?: "", checked)))
+                                writePublicProfile(database, it.uid, displayName = it.displayName ?: "", isPublic = checked) { profile ->
+                                    recipeViewModel.putProfiles(mapOf(it.uid to profile))
+                                }
                             }
                         }
                     )
@@ -435,8 +445,20 @@ fun RecipeFinderApp(database: FirebaseFirestore, auth: FirebaseAuth?) {
                                 database,
                                 recipe,
                                 onSuccess = { savedRecipe ->
-                                    // Add the new recipe to local state immediately
                                     recipeViewModel.setRecipes(recipes.value + savedRecipe)
+                                    // Write feed event so followers see the new recipe
+                                    Firebase.auth.currentUser?.let { user ->
+                                        writeFeedNewRecipe(
+                                            db = database,
+                                            authorUid = user.uid,
+                                            authorName = user.displayName ?: "Anonymous",
+                                            recipeId = savedRecipe.id,
+                                            recipeTitle = savedRecipe.title,
+                                            recipeDescription = savedRecipe.description,
+                                            prepTime = savedRecipe.preparationTime,
+                                            imageUrl = savedRecipe.imageUrl
+                                        )
+                                    }
                                     // Navigate to the newly created recipe's detail screen only after successful save
                                     // Pop CreateRecipe from back stack to ensure fresh state on next create
                                     navController.navigate("${SingleRecipe.route}/${savedRecipe.id}") {
@@ -462,8 +484,24 @@ fun RecipeFinderApp(database: FirebaseFirestore, auth: FirebaseAuth?) {
                     val recipeId = it.arguments?.getInt(SingleRecipe.recipeIdArg)
                     val recipe = recipes.value.find { it.id == recipeId }
                     recipe?.let {
-                        SingleRecipeScreen(recipe = it, model = recipeViewModel, onEditClick = {recipe ->
-                            // Handle recipe click, navigate to a detailed view
+                        val ownerUid = it.owner
+                        LaunchedEffect(ownerUid) {
+                            if (ownerUid != "Anonymous" && ownerUid.isNotBlank() && profiles.value[ownerUid] == null) {
+                                readPublicProfile(database, ownerUid) { p ->
+                                    p?.let { recipeViewModel.putProfiles(mapOf(ownerUid to p)) }
+                                }
+                            }
+                        }
+                        val ownerProfile = profiles.value[ownerUid]
+                        val creator = when {
+                            ownerUid == "Anonymous" || ownerUid.isBlank() -> CreatorInfo("Anonymous")
+                            ownerProfile?.isPublic == true -> CreatorInfo(
+                                name = ownerProfile.displayName.ifBlank { "Anonymous" },
+                                onClick = { navController.navigate("${Profile.route}/$ownerUid") }
+                            )
+                            else -> CreatorInfo(ownerProfile.visibleName())
+                        }
+                        SingleRecipeScreen(recipe = it, model = recipeViewModel, creator = creator, onEditClick = { recipe ->
                             navController.navigate("${EditRecipe.route}/${recipe.id}")
                         })
                     }

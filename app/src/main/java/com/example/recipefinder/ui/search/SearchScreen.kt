@@ -31,10 +31,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import com.example.recipefinder.ui.components.RatingBadge
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.outlined.Create
+import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,6 +52,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -212,7 +218,6 @@ fun SearchScreen(
     val selectedTags = androidx.compose.runtime.remember {
         androidx.compose.runtime.mutableStateListOf<Tag>()
     }
-    // Filter recipes based on search query, selected ingredients, and selected tags from detailed search
     val filteredRecipes = recipes.filter { recipe ->
         (searchQuery.value.isBlank() ||
             recipe.title.contains(searchQuery.value, ignoreCase = true) ||
@@ -220,199 +225,173 @@ fun SearchScreen(
             selectedIngredients.all { group -> recipe.ingredients.any { ingredient -> ingredient.name in group.variants } } &&
             selectedTags.all { tag -> tag in recipe.tags }
     }
-    Box(
-        modifier = Modifier.fillMaxSize()
-    )
-    {
+    Box(modifier = Modifier.fillMaxSize()) {
         Column {
-            Column (
-                modifier = Modifier.background(color = Primary)
-            ){
+            Column(modifier = Modifier.background(color = Primary)) {
+                val showDetailedSearch = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                val hasFilters = selectedIngredients.isNotEmpty() || selectedTags.isNotEmpty()
+                val arrowRotation by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (showDetailedSearch.value) 180f else 0f,
+                    label = "arrowRotation"
+                )
+
                 androidx.compose.material3.OutlinedTextField(
                     value = searchQuery.value,
                     onValueChange = { searchQuery.value = it },
-                    label = { Text("Search recipes") },
-                    shape = RoundedCornerShape(15.dp),
-                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
-                        focusedBorderColor = Primary,
-                        unfocusedBorderColor = Color.Gray,
-                        focusedTextColor = Color.Black,
-                        unfocusedTextColor = Color.Black,
-                        focusedLabelColor = Color.White,
-                        unfocusedLabelColor = Color.Gray
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(8.dp)
-
-                )
-                val showDetailedSearch = androidx.compose.runtime.remember {
-                    androidx.compose.runtime.mutableStateOf(false)
-                }
-                Text(
-                    text = if (showDetailedSearch.value) "Hide Detailed Search \u25B2" else "Show Detailed Search \u25BC",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .padding(start = 12.dp, top = 4.dp, bottom = 8.dp)
-                        .clickable { showDetailedSearch.value = !showDetailedSearch.value }
-                )
-
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = showDetailedSearch.value,
-                    enter = androidx.compose.animation.expandVertically(),
-                    exit = androidx.compose.animation.shrinkVertically()
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 4.dp)) {
-                        if (selectedIngredients.isNotEmpty()) {
-                            FlowRow(modifier = Modifier.padding(bottom = 4.dp)) {
-                                selectedIngredients.forEach { group ->
-                                    IngredientChip(
-                                        text = group.displayName,
-                                        onRemove = { selectedIngredients.remove(group) }
+                    placeholder = { Text("Search recipes", style = MaterialTheme.typography.bodyMedium) },
+                    singleLine = true,
+                    leadingIcon = {
+                        Icon(Icons.Filled.Search, contentDescription = null, tint = Secondary)
+                    },
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (searchQuery.value.isNotBlank()) {
+                                IconButton(onClick = { searchQuery.value = "" }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Clear", tint = Color.Gray, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                IconButton(
+                                    onClick = { showDetailedSearch.value = !showDetailedSearch.value },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = "Toggle filters",
+                                        tint = if (hasFilters) Secondary else Color.Gray,
+                                        modifier = Modifier.size(22.dp).rotate(arrowRotation)
+                                    )
+                                }
+                                if (hasFilters) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .background(Secondary, shape = RoundedCornerShape(50))
                                     )
                                 }
                             }
                         }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White,
+                        focusedBorderColor = Secondary,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedTextColor = Color.Black,
+                        unfocusedTextColor = Color.Black,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .shadow(2.dp, RoundedCornerShape(12.dp))
+                )
 
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                            ) {
-                                val showIngredientMenu = androidx.compose.runtime.remember {
-                                    androidx.compose.runtime.mutableStateOf(false)
-                                }
-                                Box(modifier = Modifier.padding(4.dp)) {
-                                    AddSectionButton("Filter by ingredient") { showIngredientMenu.value = true }
-                                    DropdownMenu(
-                                        expanded = showIngredientMenu.value,
-                                        onDismissRequest = { showIngredientMenu.value = false },
-                                        modifier = Modifier
-                                            .heightIn(max = 280.dp)
-                                            .fillMaxWidth(.7f)
-                                    ) {
-                                        val ingredientQuery = androidx.compose.runtime.remember {
-                                            androidx.compose.runtime.mutableStateOf("")
-                                        }
-                                        androidx.compose.material3.OutlinedTextField(
-                                            value = ingredientQuery.value,
-                                            onValueChange = { ingredientQuery.value = it },
-                                            placeholder = { Text("Search ingredients...") },
-                                            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                                            singleLine = true,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(8.dp)
-                                        )
-                                        val suggestions = ingredientGroups
-                                            .filter { it !in selectedIngredients && it.displayName.contains(ingredientQuery.value, ignoreCase = true) }
-                                            .take(MAX_INGREDIENT_SUGGESTIONS)
-                                        if (suggestions.isEmpty()) {
-                                            DropdownMenuItem(
-                                                text = { Text("No matching ingredients", color = Color.Gray) },
-                                                onClick = {},
-                                                enabled = false
-                                            )
-                                        } else {
-                                            suggestions.forEach { suggestion ->
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            text = suggestion.displayName.take(INGREDIENT_NAME_CHAR_LIMIT)
-                                                                .let { if (it.length < suggestion.displayName.length) "$it…" else it },
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        selectedIngredients.add(suggestion)
-                                                        ingredientQuery.value = ""
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Column(
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showDetailedSearch.value,
+                    enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Active filter chips — ingredients and tags together
+                        if (selectedIngredients.isNotEmpty() || selectedTags.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                if (selectedTags.isNotEmpty()) {
-                                    FlowRow(modifier = Modifier.padding(bottom = 4.dp)) {
-                                        selectedTags.forEach { tag ->
-                                            IngredientChip(
-                                                text = tagLabel(tag),
-                                                onRemove = { selectedTags.remove(tag) }
-                                            )
-                                        }
-                                    }
+                                selectedIngredients.forEach { group ->
+                                    IngredientChip(text = group.displayName, onRemove = { selectedIngredients.remove(group) })
                                 }
-                                val showTagMenu = androidx.compose.runtime.remember {
-                                    androidx.compose.runtime.mutableStateOf(false)
-                                }
-                                Box(modifier = Modifier.padding(4.dp)) {
-                                    Row() {
-                                        AddSectionButton("Filter by tag") { showTagMenu.value = true }
-                                        if(selectedTags.isEmpty()) {
-                                                SuggestedSectionButton("Dinner") {
-                                                    selectedTags.add(
-                                                        Tag.DINNER
-                                                    )
-                                                }
-                                                SuggestedSectionButton("Lunch") {
-                                                    selectedTags.add(
-                                                        Tag.LUNCH
-                                                    )
-                                                }
-                                            }
-                                    }
-                                    DropdownMenu(
-                                        expanded = showTagMenu.value,
-                                        onDismissRequest = { showTagMenu.value = false },
-                                        modifier = Modifier
-                                            .heightIn(max = 280.dp)
-                                            .fillMaxWidth(.7f)
-                                    ) {
-                                        val tagQuery = androidx.compose.runtime.remember {
-                                            androidx.compose.runtime.mutableStateOf("")
-                                        }
-                                        androidx.compose.material3.OutlinedTextField(
-                                            value = tagQuery.value,
-                                            onValueChange = { tagQuery.value = it },
-                                            placeholder = { Text("Search tags...") },
-                                            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                                            singleLine = true,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(8.dp)
-                                        )
-                                        Tag.entries
-                                            .filter { it !in selectedTags && tagLabel(it).contains(tagQuery.value, ignoreCase = true) }
-                                            .forEach { tag ->
-                                                DropdownMenuItem(
-                                                    text = { Text(tagLabel(tag)) },
-                                                    onClick = {
-                                                        selectedTags.add(tag)
-                                                        tagQuery.value = ""
-                                                    }
-                                                )
-                                            }
-                                    }
+                                selectedTags.forEach { tag ->
+                                    IngredientChip(text = tagLabel(tag), onRemove = { selectedTags.remove(tag) })
                                 }
                             }
                         }
 
+                        // Filter buttons row
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Ingredient filter
+                            val showIngredientMenu = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                            Box {
+                                AddSectionButton("Ingredient") { showIngredientMenu.value = true }
+                                DropdownMenu(
+                                    expanded = showIngredientMenu.value,
+                                    onDismissRequest = { showIngredientMenu.value = false },
+                                    modifier = Modifier.heightIn(max = 280.dp).fillMaxWidth(.7f)
+                                ) {
+                                    val ingredientQuery = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = ingredientQuery.value,
+                                        onValueChange = { ingredientQuery.value = it },
+                                        placeholder = { Text("Search ingredients...") },
+                                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().padding(8.dp)
+                                    )
+                                    val suggestions = ingredientGroups
+                                        .filter { it !in selectedIngredients && it.displayName.contains(ingredientQuery.value, ignoreCase = true) }
+                                        .take(MAX_INGREDIENT_SUGGESTIONS)
+                                    if (suggestions.isEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("No matching ingredients", color = Color.Gray) },
+                                            onClick = {}, enabled = false
+                                        )
+                                    } else {
+                                        suggestions.forEach { suggestion ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        suggestion.displayName.take(INGREDIENT_NAME_CHAR_LIMIT)
+                                                            .let { if (it.length < suggestion.displayName.length) "$it…" else it },
+                                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                onClick = { selectedIngredients.add(suggestion); ingredientQuery.value = "" }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
 
+                            // Tag filter
+                            val showTagMenu = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                            Box {
+                                AddSectionButton("Tag") { showTagMenu.value = true }
+                                DropdownMenu(
+                                    expanded = showTagMenu.value,
+                                    onDismissRequest = { showTagMenu.value = false },
+                                    modifier = Modifier.heightIn(max = 280.dp).fillMaxWidth(.7f)
+                                ) {
+                                    val tagQuery = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = tagQuery.value,
+                                        onValueChange = { tagQuery.value = it },
+                                        placeholder = { Text("Search tags...") },
+                                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().padding(8.dp)
+                                    )
+                                    Tag.entries
+                                        .filter { it !in selectedTags && tagLabel(it).contains(tagQuery.value, ignoreCase = true) }
+                                        .forEach { tag ->
+                                            DropdownMenuItem(
+                                                text = { Text(tagLabel(tag)) },
+                                                onClick = { selectedTags.add(tag); tagQuery.value = "" }
+                                            )
+                                        }
+                                }
+                            }
+                        }
                     }
-
                 }
             }
+
             // Display recipes in a grid
             if (!isLoaded || recipes.isEmpty()) {
                 LoadingOrEmptyState(isLoaded, "No recipes found")
@@ -425,7 +404,6 @@ fun SearchScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Iterate through filtered recipes and display each recipe in a card
                 items(filteredRecipes) { recipe ->
                     Surface(
                         shape = MaterialTheme.shapes.medium,
@@ -436,15 +414,11 @@ fun SearchScreen(
                             .aspectRatio(0.9f)
                             .clickable { onRecipeClick(recipe) }
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                        ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
                             AsyncImage(
                                 model = recipe.imageUrl.ifEmpty { com.example.recipefinder.R.drawable.alfredo },
                                 contentDescription = recipe.title,
-                                modifier = Modifier
-                                    .fillMaxSize(),
+                                modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
                                 alpha = 0.5f
                             )
@@ -461,7 +435,6 @@ fun SearchScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Top
                                 ) {
-                                    // The title of the recipe
                                     Text(
                                         text = recipe.title,
                                         style = Typography.titleLarge.copy(
@@ -485,11 +458,10 @@ fun SearchScreen(
                                                 .padding(end = 4.dp)
                                                 .size(16.dp)
                                                 .then(
-                                                    Modifier
-                                                        .graphicsLayer {
-                                                            shadowElevation = 8f
-                                                            clip = false
-                                                        }
+                                                    Modifier.graphicsLayer {
+                                                        shadowElevation = 8f
+                                                        clip = false
+                                                    }
                                                 )
                                         )
                                         Text(
@@ -505,9 +477,12 @@ fun SearchScreen(
                                             color = Color.White
                                         )
                                     }
+                                    RatingBadge(
+                                        avgRating = recipe.avgRating,
+                                        ratingCount = recipe.ratingCount,
+                                        textStyle = Typography.labelSmall,
+                                    )
                                 }
-                                // Bottom quarter of the card: as many tag pills as fit,
-                                // packed into rows and centered both horizontally and vertically.
                                 BoxWithConstraints(
                                     modifier = Modifier
                                         .weight(0.25f)
@@ -532,16 +507,14 @@ fun SearchScreen(
                 }
             }
         }
-
     }
-
 }
 
 @Preview(showBackground = true)
 @Composable
 fun SearchScreenPreview() {
-    val example: MutableList<Recipe>  = mutableListOf(
-        Recipe(1, "Example Recipe 1",  "Description of Example Recipe 1", 40, tags = listOf(Tag.SOUP, Tag.LUNCH, Tag.PASTA, Tag.DAIRY_FREE, Tag.TOFU, Tag.GLUTEN_FREE)),
+    val example: MutableList<Recipe> = mutableListOf(
+        Recipe(1, "Example Recipe 1", "Description of Example Recipe 1", 40, tags = listOf(Tag.SOUP, Tag.LUNCH, Tag.PASTA, Tag.DAIRY_FREE, Tag.TOFU, Tag.GLUTEN_FREE)),
         Recipe(2, "Example Recipe 2", "Description of Example Recipe 2", 80, tags = listOf(Tag.BREAKFAST, Tag.VEGAN)),
         Recipe(3, "Example Recipe 3", "Description of Example Recipe 3", 120, tags = listOf(Tag.DESSERT)),
         Recipe(4, "Example Recipe 4", "Description of Example Recipe 4", 20),
@@ -550,5 +523,4 @@ fun SearchScreenPreview() {
     RecipeFinderTheme {
         SearchScreen(example)
     }
-
 }

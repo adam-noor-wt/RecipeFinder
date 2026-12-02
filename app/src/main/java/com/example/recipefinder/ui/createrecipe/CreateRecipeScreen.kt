@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -308,6 +309,125 @@ private fun LinkImportDialog(
 }
 
 @Composable
+private fun ImportedImagePickerDialog(
+    imageUrls: List<String>,
+    imageUploadService: com.example.recipefinder.data.ImageUploadService,
+    onImageUploaded: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedUrl by remember { mutableStateOf<String?>(null) }
+    var isUploading by remember { mutableStateOf(false) }
+    var uploadProgress by remember { mutableFloatStateOf(0f) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = { if (!isUploading) onDismiss() },
+        shape = MaterialTheme.shapes.large,
+        title = { Text("Pick a Recipe Image", color = Secondary, style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "These images were found on the recipe page. Tap one to use it, or skip.",
+                    color = Secondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                androidx.compose.foundation.lazy.LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(imageUrls.size) { index ->
+                        val url = imageUrls[index]
+                        val isSelected = url == selectedUrl
+                        Box(
+                            modifier = Modifier
+                                .size(120.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .border(
+                                    width = if (isSelected) 3.dp else 1.dp,
+                                    color = if (isSelected) Secondary else Color.LightGray,
+                                    shape = MaterialTheme.shapes.medium,
+                                )
+                                .clickable(enabled = !isUploading) { selectedUrl = url },
+                        ) {
+                            AsyncImage(
+                                model = url,
+                                contentDescription = "Recipe image option",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+                errorMessage?.let {
+                    Text(it, color = Color.Red, style = MaterialTheme.typography.bodySmall)
+                }
+                if (isUploading) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { uploadProgress },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Secondary,
+                        )
+                        Text(
+                            "${(uploadProgress * 100).toInt()}% — uploading image…",
+                            color = Secondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selectedUrl != null && !isUploading,
+                colors = ButtonDefaults.buttonColors(containerColor = Secondary, contentColor = Color.White),
+                onClick = {
+                    val url = selectedUrl ?: return@Button
+                    isUploading = true
+                    errorMessage = null
+                    coroutineScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        try {
+                            val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                            connection.connect()
+                            val bytes = connection.inputStream.use { it.readBytes() }
+                            val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                ?: throw Exception("Could not decode image")
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                imageUploadService.uploadRecipeBitmap(
+                                    bitmap = bitmap,
+                                    onSuccess = { downloadUrl -> onImageUploaded(downloadUrl) },
+                                    onFailure = { e ->
+                                        isUploading = false
+                                        errorMessage = "Upload failed: ${e.message}"
+                                    },
+                                    onProgress = { progress -> uploadProgress = progress / 100f },
+                                )
+                            }
+                        } catch (e: Exception) {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                isUploading = false
+                                errorMessage = "Failed to fetch image: ${e.message}"
+                            }
+                        }
+                    }
+                },
+            ) {
+                Text(if (isUploading) "Uploading…" else "Use Selected Image")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss, enabled = !isUploading) {
+                Text("Skip", color = Secondary)
+            }
+        }
+    )
+}
+
+@Composable
 private fun ConfirmOverwriteDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
@@ -371,6 +491,7 @@ fun CreateRecipeScreen(
         }
     }
 
+    var importedFromUrl by remember { mutableStateOf("") }
     var showImportChoiceDialog by remember { mutableStateOf(false) }
     var showPasteTextDialog by remember { mutableStateOf(false) }
     var showPhotoImportDialog by remember { mutableStateOf(false) }
@@ -378,6 +499,8 @@ fun CreateRecipeScreen(
     var pasteTextInitialText by remember { mutableStateOf("") }
     var pendingImport by remember { mutableStateOf<ParsedRecipe?>(null) }
     var showImportError by remember { mutableStateOf(false) }
+    var pendingImageUrls by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showImagePickerDialog by remember { mutableStateOf(false) }
 
     val recipeUrlFetcher = remember { com.example.recipefinder.data.RecipeUrlFetcher() }
     val coroutineScope = rememberCoroutineScope()
@@ -388,6 +511,13 @@ fun CreateRecipeScreen(
         preparationTime = parsed.preparationTime
         ingredients = parsed.ingredients
         steps = parsed.steps
+        if (parsed.sourceUrl.isNotBlank()) {
+            importedFromUrl = parsed.sourceUrl
+        }
+        if (parsed.scrapedImageUrls.isNotEmpty()) {
+            pendingImageUrls = parsed.scrapedImageUrls
+            showImagePickerDialog = true
+        }
     }
 
     fun handleParsedText(text: String) {
@@ -443,6 +573,28 @@ fun CreateRecipeScreen(
                         Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.padding(horizontal = 2.dp))
                         Text("Import")
+                    }
+                }
+                if (importedFromUrl.isNotBlank()) {
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White.copy(alpha = 0.12f), MaterialTheme.shapes.small)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.FileUpload,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Viewers will see: \"Imported from link: $importedFromUrl\"",
+                            color = Color.White.copy(alpha = 0.8f),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
                     }
                 }
 
@@ -540,6 +692,21 @@ fun CreateRecipeScreen(
                             ) {
                                 Text("OK")
                             }
+                        }
+                    )
+                }
+                if (showImagePickerDialog && pendingImageUrls.isNotEmpty()) {
+                    ImportedImagePickerDialog(
+                        imageUrls = pendingImageUrls,
+                        imageUploadService = imageUploadService,
+                        onImageUploaded = { uploadedUrl ->
+                            imageUrl = uploadedUrl
+                            showImagePickerDialog = false
+                            pendingImageUrls = emptyList()
+                        },
+                        onDismiss = {
+                            showImagePickerDialog = false
+                            pendingImageUrls = emptyList()
                         }
                     )
                 }
@@ -961,7 +1128,8 @@ fun CreateRecipeScreen(
                                     imageUrl = imageUrl,
                                     style = style,
                                     tags = tags,
-                                    owner = Firebase.auth.currentUser?.uid ?: "Anonymous"
+                                    owner = Firebase.auth.currentUser?.uid ?: "Anonymous",
+                                    importedFromUrl = importedFromUrl,
                                 )
                             )
                         },
@@ -1019,6 +1187,7 @@ fun CreateRecipeScreen(
                             imageUrl = imageUrl,
                             style = style,
                             tags = tags,
+                            importedFromUrl = importedFromUrl,
                         ),
                         model = RecipeViewModel(),
                         saveable = false
